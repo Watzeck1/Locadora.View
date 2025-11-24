@@ -6,14 +6,7 @@ namespace Locadora.Controller
 {
     public class ClienteController
     {
-        public string ObterClientePorEmail(string email)
-        {
-            return  ""; 
-        }
-
-
-
-        public void AdicionarCliente(Cliente cliente)
+        public void AdicionarCliente(Cliente cliente, Documento documento)
         {
             var connection = new SqlConnection(ConnectionDB.GetConnectionString());
 
@@ -24,19 +17,21 @@ namespace Locadora.Controller
                 try
                 {
 
-
-
                     SqlCommand command = new SqlCommand(Cliente.INSERTCLIENTE, connection, transaction);
 
                     command.Parameters.AddWithValue("@Nome", cliente.Nome);
                     command.Parameters.AddWithValue("@Email", cliente.Email);
                     command.Parameters.AddWithValue("@Telefone", cliente.Telefone ?? (object)DBNull.Value);
 
-                    //cliente.SetClienteId((int)command.ExecuteScalar());
+                    int clienteId = Convert.ToInt32(command.ExecuteScalar());
 
-                    cliente.SetClienteId(Convert.ToInt32(command.ExecuteScalar()));
+                    cliente.setClienteID(clienteId);
 
-                    connection.Close();
+                    var documentoController = new DocumentoController();
+
+                    documento.setClienteID(clienteId);
+
+                    documentoController.AdicionarDocumento(documento, connection, transaction);
 
                     transaction.Commit();
                 }
@@ -50,47 +45,48 @@ namespace Locadora.Controller
                     transaction.Rollback();
                     throw new Exception("Erro inesperado ao adicionar cliente: " + ex.Message);
                 }
-                finally { connection.Close(); }
-
-
-
+                finally
+                {
+                    connection.Close();
+                }
             }
         }
-
         public List<Cliente> ListarTodosClientes()
         {
             var connection = new SqlConnection(ConnectionDB.GetConnectionString());
 
-
             try
             {
-
                 connection.Open();
 
                 SqlCommand command = new SqlCommand(Cliente.SELECTALLCLIENTES, connection);
 
                 SqlDataReader reader = command.ExecuteReader();
 
-                List<Cliente> clientes = new List<Cliente>();
+                List<Cliente> listaClientes = new List<Cliente>();
 
                 while (reader.Read())
                 {
-                    //retorno do banco 
                     var cliente = new Cliente(reader["Nome"].ToString(),
-                                               reader["Email"].ToString(),
-                                               reader["Telefone"] != DBNull.Value ?
-                                               reader["Telefone"].ToString() : null
-                                               );
+                                                reader["Email"].ToString(),
+                                                reader["Telefone"] != DBNull.Value ?
+                                                reader["Telefone"].ToString() : null
+                                                );
 
-                    cliente.SetClienteId(Convert.ToInt32(reader["ClienteId"]));
+                    //cliente.setClienteID(Convert.ToInt32(reader["ClienteID"]));
 
-                    clientes.Add(cliente);
+                    var documento = new Documento(reader["TipoDocumento"].ToString(),
+                                                  reader["Numero"].ToString(),
+                                                  DateOnly.FromDateTime(reader.GetDateTime(5)),
+                                                  DateOnly.FromDateTime(reader.GetDateTime(6))
+                                                );
+
+                    cliente.setDocumento(documento);
+
+                    listaClientes.Add(cliente);
+
                 }
-
-                connection.Close();
-
-                return clientes;
-
+                return listaClientes;
             }
             catch (SqlException ex)
             {
@@ -103,16 +99,13 @@ namespace Locadora.Controller
             finally
             {
                 connection.Close();
-
             }
         }
-
         public Cliente BuscaClientePorEmail(string email)
         {
             SqlConnection connection = new SqlConnection(ConnectionDB.GetConnectionString());
 
             connection.Open();
-
             try
             {
                 SqlCommand command = new SqlCommand(Cliente.SELECTCLIENTEPOREMAIL, connection);
@@ -120,14 +113,24 @@ namespace Locadora.Controller
                 command.Parameters.AddWithValue("@Email", email);
 
                 SqlDataReader reader = command.ExecuteReader();
+
                 if (reader.Read())
                 {
                     var cliente = new Cliente(reader["Nome"].ToString(),
-                                               reader["Email"].ToString(),
-                                               reader["Telefone"] != DBNull.Value ?
-                                               reader["Telefone"].ToString() : null
-                                               );
-                    cliente.SetClienteId(Convert.ToInt32(reader["ClienteId"]));
+                                                reader["Email"].ToString(),
+                                                reader["Telefone"] != DBNull.Value ?
+                                                reader["Telefone"].ToString() : null
+                                                );
+                    cliente.setClienteID(Convert.ToInt32(reader["ClienteID"]));
+
+                    var documento = new Documento(reader["TipoDocumento"].ToString(),
+                                                  reader["Numero"].ToString(),
+                                                  DateOnly.FromDateTime(reader.GetDateTime(6)),
+                                                  DateOnly.FromDateTime(reader.GetDateTime(7))
+                                                );
+
+                    cliente.setDocumento(documento);
+
                     return cliente;
                 }
                 return null;
@@ -145,21 +148,14 @@ namespace Locadora.Controller
                 connection.Close();
             }
         }
-
-
         public void AtualizarTelefoneCliente(string telefone, string email)
         {
-            // buscar o cliente
-            // atualizar o telefone
-            //salvar no banco
+            var clienteEncontrado = BuscaClientePorEmail(email);
 
-            var clienteEncontrado = this.BuscaClientePorEmail(email);
+            if (clienteEncontrado is null)
+                throw new Exception("Não existe cliente com esse email cadastrado!");
 
-            if (clienteEncontrado == null)
-            {
-                throw new Exception("Cliente não encontrado para o email informado.");
-            }
-            clienteEncontrado.SetTelefone(telefone);
+            clienteEncontrado.setTelefone(telefone);
 
             SqlConnection connection = new SqlConnection(ConnectionDB.GetConnectionString());
 
@@ -168,7 +164,7 @@ namespace Locadora.Controller
             {
                 SqlCommand command = new SqlCommand(Cliente.UPDATEFONECLIENTE, connection);
                 command.Parameters.AddWithValue("@Telefone", clienteEncontrado.Telefone);
-                command.Parameters.AddWithValue("@IdCliente", clienteEncontrado.ClienteId);
+                command.Parameters.AddWithValue("@IdCliente", clienteEncontrado.ClienteID);
                 command.ExecuteNonQuery();
             }
             catch (SqlException ex)
@@ -184,27 +180,65 @@ namespace Locadora.Controller
                 connection.Close();
             }
         }
+        public void AtualizarDocumentoCliente(string email, Documento documento)
+        {
+            var clienteEncontrado = BuscaClientePorEmail(email) ??
+                throw new Exception("Não existe cliente com esse email cadastrado!");
 
+            SqlConnection connection = new SqlConnection(ConnectionDB.GetConnectionString());
+            connection.Open();
+
+            using (SqlTransaction transaction = connection.BeginTransaction())
+            {
+                try
+                {
+                    documento.setClienteID(clienteEncontrado.ClienteID);
+                    DocumentoController documentoController = new DocumentoController();
+
+                    documentoController.AtualizarDocumento(documento, connection, transaction);
+                    transaction.Commit();
+                }
+                catch (SqlException ex)
+                {
+                    transaction.Rollback();
+                    throw new Exception("Erro ao atualizar documento do cliente: " + ex.Message);
+                }
+                catch (Exception ex)
+                {
+                    transaction.Rollback();
+                    throw new Exception("Erro inesperado ao atualizar documento do cliente: " + ex.Message);
+                }
+                finally
+                {
+                    connection.Close();
+                }
+            }
+
+        }
         public void DeletarClientePorEmail(string email)
         {
-            var connection = new SqlConnection(ConnectionDB.GetConnectionString());
+            var clienteEncontrado = BuscaClientePorEmail(email);
+
+            if (clienteEncontrado is null)
+                throw new Exception("Não existe cliente com esse email cadastrado!");
+
+            SqlConnection connection = new SqlConnection(ConnectionDB.GetConnectionString());
 
             connection.Open();
 
             try
             {
-                SqlCommand command = new SqlCommand(Cliente.DELETPOREMAIL, connection);
-                command.Parameters.AddWithValue("@Email", email);
+                SqlCommand command = new SqlCommand(Cliente.DELETECLIENTE, connection);
+                command.Parameters.AddWithValue("@IdCliente", clienteEncontrado.ClienteID);
                 command.ExecuteNonQuery();
-            
             }
             catch (SqlException ex)
             {
-                throw new Exception("Erro ao atualizar telefone do cliente: " + ex.Message);
+                throw new Exception("Erro ao deletar cliente: " + ex.Message);
             }
             catch (Exception ex)
             {
-                throw new Exception("Erro inesperado ao atualizar telefone do cliente: " + ex.Message);
+                throw new Exception("Erro inesperado ao deletar cliente: " + ex.Message);
             }
             finally
             {

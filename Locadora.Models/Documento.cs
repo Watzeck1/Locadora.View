@@ -8,24 +8,41 @@ namespace Locadora.Models
 {
     public class Documento
     {
-        public int DocumentoId { get; private set; }
-        public int ClienteId { get; private set; }
+        public static readonly string INSERTDOCUMENTO = "INSERT INTO tblDocumentos " +
+            "(ClienteID, TipoDocumento, Numero, DataEmissao, DataValidade) " +
+            "VALUES (@ClienteID, @TipoDocumento, @Numero, @DataEmissao, @DataValidade)";
+
+        public static readonly string UPDATEDOCUMENTO = @"UPDATE tblDocumentos
+                                                            SET TipoDocumento = @TipoDocumento,
+                                                            Numero = @Numero,
+                                                            DataEmissao = @DataEmissao,
+                                                            DataValidade = @DataValidade
+                                                            WHERE ClienteID = @IdCliente";
+
+        public int DocumentoID { get; private set; }
+        public int ClienteID { get; private set; }
         public string TipoDocumento { get; private set; }
         public string Numero { get; private set; }
         public DateOnly DataEmissao { get; private set; }
         public DateOnly DataValidade { get; private set; }
-        public Documento(int clienteId, string tipoDocumento, string numero, DateOnly dataEmissao, DateOnly dataValidade)
+
+        public Documento(string tipoDocumento, string numero, DateOnly dataEmissao, DateOnly dataValidade)
         {
-            ClienteId = clienteId;
             TipoDocumento = tipoDocumento;
             Numero = numero;
             DataEmissao = dataEmissao;
             DataValidade = dataValidade;
         }
 
-        public override string ToString()
+        public void setClienteID(int clienteId)
         {
-            return $"Tipo: {TipoDocumento}\nNúmero: {Numero}\nData de Emissão: {DataEmissao}\nData de Validade: {DataValidade}\n";
+            ClienteID = clienteId;
+        }
+
+        public override string? ToString()
+        {
+            return $"Tipo: {TipoDocumento}\nNumero: {Numero}\n" +
+                $"Data de Emissão: {DataEmissao}\nData de Validade: {DataValidade}\n";
         }
     }
 }
